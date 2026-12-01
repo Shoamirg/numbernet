@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<!--
+  ============================================================================
+  NumberNet — Train Your Own Digit Recognizer (Computer Vision + live training)
+  ============================================================================
+  WHAT THIS IS:
+    A single web page that TRAINS a small neural network, live in your browser,
+    to recognise handwritten digits (0-9). You watch the accuracy climb over
+    the training epochs on a live graph, then you draw a digit and the model
+    you just trained predicts it.
+
+  WHY IT'S A GREAT AI/ML PROJECT:
+    - It shows the ACTUAL training process (epochs, loss going down, accuracy
+      going up) instead of just using a finished model.
+    - It is a real Convolutional Neural Network (CNN) on the classic MNIST
+      dataset — the "hello world" of computer vision.
+    - It runs 100% in the browser (TensorFlow.js). No server, no keys, no cost.
+    - Deploys to GitHub Pages / Netlify as plain static files.
+
+  THE DATA:
+    MNIST — 70,000 labelled images of handwritten digits, 28x28 pixels each.
+    We load a subset from a free public source and train on it.
+  ============================================================================
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NumberNet — Train a Digit Recognizer</title>
+
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --card2: #273449;
+      --text: #e2e8f0; --muted: #94a3b8; --line: #334155;
+      --accent: #38bdf8; --accent2: #818cf8; --good: #4ade80; --warn: #fbbf24;
+      --bar: #334155;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(1200px 600px at 50% -10%, #1e293b 0%, var(--bg) 60%);
+      color: var(--text); min-height: 100vh; padding: 24px 16px 60px;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 24px; }
+    h1 {
+      font-size: clamp(28px, 6vw, 40px); margin: 0 0 6px;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .tagline { color: var(--muted); margin: 0; font-size: 15px; }
+
+    .card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+      padding: 22px; margin-bottom: 20px; box-shadow: 0 10px 30px rgba(0,0,0,.25);
+    }
+    .card h2 { margin: 0 0 4px; font-size: 18px; }
+    .card .hint { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+    .step { font-size: 12px; letter-spacing: 2px; color: var(--accent); font-weight: 700; }
+
+    .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+    label.field { font-size: 14px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+    input[type=number] {
+      width: 110px; font: inherit; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid var(--line); background: var(--bg); color: var(--text);
+    }
+    button {
+      font: inherit; font-weight: 600; color: #0b1220; background: var(--accent);
+      border: none; border-radius: 10px; padding: 11px 18px; cursor: pointer;
+      transition: transform .08s, opacity .15s;
+    }
+    button.secondary { background: var(--card2); color: var(--text); border: 1px solid var(--line); }
+    button:hover:not(:disabled) { transform: translateY(-1px); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+
+    /* metrics */
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 18px 0; }
+    .metric { background: var(--card2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; text-align: center; }
+    .metric .num { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .metric .lbl { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    #mTrain .num { color: var(--good); }
+    #mVal .num { color: var(--accent); }
+    #mLoss .num { color: var(--warn); }
+    #mEpoch .num { color: var(--text); }
+
+    canvas.chart { width: 100%; height: 240px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; display: block; }
+    .legend { display: flex; gap: 18px; font-size: 13px; color: var(--muted); margin-top: 10px; }
+    .legend span::before { content: ""; display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+    .legend .l-train::before { background: var(--good); }
+    .legend .l-val::before { background: var(--accent); }
+
+    .progress { height: 8px; background: var(--bar); border-radius: 5px; overflow: hidden; margin-top: 14px; }
+    .progress > span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .2s; }
+
+    /* draw + predict */
+    .draw-grid { display: grid; grid-template-columns: 300px 1fr; gap: 24px; align-items: start; }
+    @media (max-width: 680px) { .draw-grid { grid-template-columns: 1fr; } .metrics { grid-template-columns: repeat(2,1fr); } }
+    #pad { background: #000; border-radius: 12px; border: 1px solid var(--line); touch-action: none; cursor: crosshair; width: 280px; height: 280px; }
+    .pad-wrap { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+
+    .pred-big { font-size: 64px; font-weight: 800; text-align: center; min-height: 72px; }
+    .pred-big small { display: block; font-size: 13px; color: var(--muted); font-weight: 500; }
+    .pbar { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 13px; }
+    .pbar .d { width: 16px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .pbar .track { flex: 1; height: 12px; background: var(--bar); border-radius: 6px; overflow: hidden; }
+    .pbar .track > span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); border-radius: 6px; transition: width .25s; }
+    .pbar .pc { width: 44px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .pbar.top .track > span { background: linear-gradient(90deg, var(--good), var(--accent)); }
+    .pbar.top .d, .pbar.top .pc { color: var(--text); font-weight: 700; }
+
+    .status { text-align: center; color: var(--muted); font-size: 14px; min-height: 20px; }
+    .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .disabled-note { color: var(--muted); font-style: italic; }
+    footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 10px; }
+    footer code { background: var(--card2); padding: 2px 6px; border-radius: 5px; }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <header>
+      <h1>NumberNet</h1>
+      <p class="tagline">Train your own AI to read handwritten digits — live, in your browser. 🧠🔢</p>
+    </header>
+
+    <!-- ================= STEP 1: DATA ================= -->
+    <div class="card">
+      <div class="step">STEP 1 · DATA</div>
+      <h2>Load the MNIST dataset</h2>
+      <p class="hint">MNIST is the classic computer-vision dataset: thousands of 28×28 images of handwritten digits (0–9), each already labelled.</p>
+      <div class="row">
+        <button id="loadBtn">📥 Load training data</button>
+        <div class="status" id="dataStatus" style="text-align:left;flex:1;">Not loaded yet.</div>
+      </div>
+    </div>
+
+    <!-- ================= STEP 2: TRAIN ================= -->
+    <div class="card">
+      <div class="step">STEP 2 · TRAIN</div>
+      <h2>Train the neural network</h2>
+      <p class="hint">We build a small Convolutional Neural Network (CNN) and train it for the number of <strong>epochs</strong> you choose. One epoch = one full pass over the training images. Accuracy climbs fast at first, so 300 epochs runs for a few minutes — you can hit <strong>Stop early</strong> once the curve flattens out.</p>
+
+      <div class="row">
+        <label class="field">Epochs
+          <input type="number" id="epochs" value="300" min="1" max="1000" />
+        </label>
+        <label class="field">Training images
+          <input type="number" id="trainN" value="6000" min="1000" max="9000" step="1000" />
+        </label>
+        <button id="trainBtn" disabled>🚀 Start training</button>
+        <button id="stopBtn" class="secondary" disabled>⏹ Stop early</button>
+      </div>
+
+      <div class="metrics">
+        <div class="metric" id="mEpoch"><div class="num">0 / 0</div><div class="lbl">epoch</div></div>
+        <div class="metric" id="mTrain"><div class="num">—</div><div class="lbl">train accuracy</div></div>
+        <div class="metric" id="mVal"><div class="num">—</div><div class="lbl">validation accuracy</div></div>
+        <div class="metric" id="mLoss"><div class="num">—</div><div class="lbl">loss</div></div>
+      </div>
+
+      <div class="progress"><span id="progFill"></span></div>
+
+      <canvas class="chart" id="chart" width="860" height="240" style="margin-top:18px;"></canvas>
+      <div class="legend">
+        <span class="l-train">Training accuracy</span>
+        <span class="l-val">Validation accuracy (unseen images)</span>
+      </div>
+    </div>
+
+    <!-- ================= STEP 3: TEST ================= -->
+    <div class="card">
+      <div class="step">STEP 3 · TEST</div>
+      <h2>Draw a digit and test your model</h2>
+      <p class="hint">Draw a single big digit (0–9) in the middle of the black box. Your trained network will predict it.</p>
+      <div class="draw-grid">
+        <div class="pad-wrap">
+          <canvas id="pad" width="280" height="280"></canvas>
+          <div class="row" style="justify-content:center;">
+            <button id="clearBtn" class="secondary" disabled>🧽 Clear</button>
+            <button id="predictBtn" disabled>🔮 Predict</button>
+          </div>
+        </div>
+        <div>
+          <div class="pred-big" id="predBig"><span class="disabled-note" style="font-size:15px;">Train the model first ☝️</span></div>
+          <div id="probs"></div>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      Built with <strong>TensorFlow.js</strong> on the <strong>MNIST</strong> dataset, training 100% in your browser.<br/>
+      Deploy free: push to GitHub and enable Pages, or drop the folder on <code>app.netlify.com/drop</code>.
+    </footer>
+  </div>
+
+  <!-- TensorFlow.js (exact pinned version, free CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+
+  <script>
+  // =====================================================================
+  // CONFIG & STATE
+  // =====================================================================
+  const IMG = 28, IMG_SIZE = IMG * IMG, CLASSES = 10;
+  const SPRITE = 'https://storage.googleapis.com/learnjs-data/model-builder/mnist_images.png';
+  const LABELS = 'https://storage.googleapis.com/learnjs-data/model-builder/mnist_labels_uint8';
+  const VAL_N = 1000;            // images held out to measure "validation" accuracy
+  const LOAD_N = 10000;          // how many images we pull from the dataset
+
+  let images = null, labels = null;   // Float32Array / Uint8Array
+  let model = null;
+  let stopRequested = false;
+  const history = { train: [], val: [] };  // accuracy per epoch, for the chart
+
+  const $ = id => document.getElementById(id);
+
+  // =====================================================================
+  // STEP 1 — LOAD MNIST (a sprite PNG of digits + a labels file)
+  // =====================================================================
+  $('loadBtn').addEventListener('click', loadData);
+
+  async function loadData() {
+    $('loadBtn').disabled = true;
+    $('dataStatus').innerHTML = '<span class="spinner"></span> Downloading digit images…';
+    try {
+      await tf.ready();
+      const [imgBuf, lblBuf] = await Promise.all([loadSprite(), fetch(LABELS).then(r => r.arrayBuffer())]);
+      images = imgBuf;
+      labels = new Uint8Array(lblBuf).slice(0, LOAD_N * CLASSES);
+      $('dataStatus').innerHTML = `✅ Loaded ${LOAD_N.toLocaleString()} labelled digit images. Ready to train!`;
+      $('trainBtn').disabled = false;
+    } catch (e) {
+      console.error(e);
+      $('dataStatus').textContent = '⚠️ Could not load the data (check your internet connection).';
+      $('loadBtn').disabled = false;
+    }
+  }
+
+  // Reads the first LOAD_N rows of the MNIST sprite (784 px wide) into a
+  // Float32Array of pixel values scaled to 0..1.
+  function loadSprite() {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const chunk = 1000;                 // read 1000 digits at a time
+        canvas.width = img.width;           // 784
+        canvas.height = chunk;
+        const out = new Float32Array(LOAD_N * IMG_SIZE);
+        for (let c = 0; c < LOAD_N / chunk; c++) {
+          ctx.drawImage(img, 0, c * chunk, img.width, chunk, 0, 0, img.width, chunk);
+          const data = ctx.getImageData(0, 0, canvas.width, chunk).data;
+          for (let j = 0; j < IMG_SIZE * chunk; j++) out[c * IMG_SIZE * chunk + j] = data[j * 4] / 255;
+        }
+        resolve(out);
+      };
+      img.onerror = reject;
+      img.src = SPRITE;
+    });
+  }
+
+  // =====================================================================
+  // STEP 2 — BUILD & TRAIN THE CNN
+  // =====================================================================
+  function buildModel() {
+    const m = tf.sequential();
+    // Convolution + pooling layers learn visual features (edges → shapes).
+    m.add(tf.layers.conv2d({ inputShape: [IMG, IMG, 1], filters: 8, kernelSize: 3, activation: 'relu' }));
+    m.add(tf.layers.maxPooling2d({ poolSize: 2 }));
+    m.add(tf.layers.conv2d({ filters: 16, kernelSize: 3, activation: 'relu' }));
+    m.add(tf.layers.maxPooling2d({ poolSize: 2 }));
+    m.add(tf.layers.flatten());
+    // Final layer: 10 outputs (one per digit) turned into probabilities.
+    m.add(tf.layers.dense({ units: CLASSES, activation: 'softmax' }));
+    m.compile({ optimizer: 'adam', loss: 'categoricalCrossentropy', metrics: ['accuracy'] });
+    return m;
+  }
+
+  $('trainBtn').addEventListener('click', train);
+  $('stopBtn').addEventListener('click', () => { stopRequested = true; });
+
+  async function train() {
+    const epochs = Math.max(1, Math.min(1000, +$('epochs').value || 300));
+    const trainN = Math.max(1000, Math.min(LOAD_N - VAL_N, +$('trainN').value || 6000));
+
+    // Build fresh tensors: [N, 28, 28, 1] images and [N, 10] one-hot labels.
+    const trainXs = tf.tensor4d(images.slice(0, trainN * IMG_SIZE), [trainN, IMG, IMG, 1]);
+    const trainYs = tf.tensor2d(labels.slice(0, trainN * CLASSES), [trainN, CLASSES]);
+    const valXs = tf.tensor4d(images.slice((LOAD_N - VAL_N) * IMG_SIZE, LOAD_N * IMG_SIZE), [VAL_N, IMG, IMG, 1]);
+    const valYs = tf.tensor2d(labels.slice((LOAD_N - VAL_N) * CLASSES, LOAD_N * CLASSES), [VAL_N, CLASSES]);
+
+    model = buildModel();
+    history.train = []; history.val = [];
+    stopRequested = false;
+    $('trainBtn').disabled = true; $('stopBtn').disabled = false; $('loadBtn').disabled = true;
+    $('predictBtn').disabled = true; $('clearBtn').disabled = true;
+    $('predBig').innerHTML = '<span class="disabled-note" style="font-size:15px;">Training… hang on ⏳</span>';
+
+    await model.fit(trainXs, trainYs, {
+      epochs, batchSize: 512, shuffle: true, validationData: [valXs, valYs],
+      callbacks: {
+        onEpochEnd: async (epoch, logs) => {
+          history.train.push(logs.acc); history.val.push(logs.val_acc);
+          setNum('mEpoch', `${epoch + 1} / ${epochs}`);
+          setNum('mTrain', (logs.acc * 100).toFixed(1) + '%');
+          setNum('mVal', (logs.val_acc * 100).toFixed(1) + '%');
+          setNum('mLoss', logs.loss.toFixed(3));
+          $('progFill').style.width = ((epoch + 1) / epochs * 100) + '%';
+          drawChart();
+          await tf.nextFrame();              // let the browser repaint the UI
+          if (stopRequested) model.stopTraining = true;
+        }
+      }
+    });
+
+    tf.dispose([trainXs, trainYs, valXs, valYs]);
+    $('trainBtn').disabled = false; $('stopBtn').disabled = true; $('loadBtn').disabled = false;
+    $('predictBtn').disabled = false; $('clearBtn').disabled = false;
+    const finalVal = history.val.length ? (history.val[history.val.length - 1] * 100).toFixed(1) : '—';
+    $('predBig').innerHTML = `<span class="disabled-note" style="font-size:15px;">Done! (${finalVal}% on unseen digits) Draw a digit → Predict</span>`;
+  }
+
+  function setNum(id, text) { $(id).querySelector('.num').textContent = text; }
+
+  // =====================================================================
+  // LIVE CHART (hand-drawn on a canvas, no chart library needed)
+  // =====================================================================
+  function drawChart() {
+    const cv = $('chart'), ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height, pad = 34;
+    ctx.clearRect(0, 0, W, H);
+    // axes
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 1; ctx.fillStyle = '#64748b'; ctx.font = '11px sans-serif';
+    for (let p = 0; p <= 1; p += 0.25) {
+      const y = H - pad - (H - 2 * pad) * p;
+      ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
+      ctx.fillText((p * 100) + '%', 4, y + 4);
+    }
+    const n = history.train.length; if (!n) return;
+    const maxX = Math.max(n, +$('epochs').value || n);
+    const xAt = i => pad + (W - 2 * pad) * (n === 1 ? 0 : i / (maxX - 1));
+    const yAt = v => H - pad - (H - 2 * pad) * v;
+    const line = (arr, color) => {
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+      arr.forEach((v, i) => { const x = xAt(i), y = yAt(v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      ctx.stroke();
+    };
+    line(history.val, '#38bdf8');
+    line(history.train, '#4ade80');
+    ctx.fillStyle = '#64748b'; ctx.fillText('epoch →', W - pad - 46, H - 12);
+  }
+
+  // =====================================================================
+  // STEP 3 — DRAWING PAD + PREDICTION
+  // =====================================================================
+  const pad = $('pad'), pctx = pad.getContext('2d');
+  pctx.fillStyle = '#000'; pctx.fillRect(0, 0, pad.width, pad.height);
+  pctx.strokeStyle = '#fff'; pctx.lineWidth = 20; pctx.lineCap = 'round'; pctx.lineJoin = 'round';
+  let drawing = false, last = null;
+
+  function pos(e) {
+    const r = pad.getBoundingClientRect();
+    const t = e.touches ? e.touches[0] : e;
+    return { x: (t.clientX - r.left) * pad.width / r.width, y: (t.clientY - r.top) * pad.height / r.height };
+  }
+  function start(e) { if ($('predictBtn').disabled) return; drawing = true; last = pos(e); e.preventDefault(); }
+  function move(e) {
+    if (!drawing) return; const p = pos(e);
+    pctx.beginPath(); pctx.moveTo(last.x, last.y); pctx.lineTo(p.x, p.y); pctx.stroke();
+    last = p; e.preventDefault();
+  }
+  function end() { drawing = false; }
+  pad.addEventListener('mousedown', start); pad.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', end);
+  pad.addEventListener('touchstart', start); pad.addEventListener('touchmove', move);
+  pad.addEventListener('touchend', end);
+
+  $('clearBtn').addEventListener('click', () => {
+    pctx.fillStyle = '#000'; pctx.fillRect(0, 0, pad.width, pad.height);
+    $('predBig').innerHTML = ''; $('probs').innerHTML = '';
+  });
+
+  $('predictBtn').addEventListener('click', () => {
+    if (!model) return;
+    // Shrink the 280x280 drawing to 28x28 (what the model expects).
+    const small = document.createElement('canvas'); small.width = IMG; small.height = IMG;
+    small.getContext('2d').drawImage(pad, 0, 0, IMG, IMG);
+    const d = small.getContext('2d').getImageData(0, 0, IMG, IMG).data;
+    const px = new Float32Array(IMG_SIZE);
+    for (let i = 0; i < IMG_SIZE; i++) px[i] = d[i * 4] / 255;   // white-on-black, like MNIST
+
+    const probs = tf.tidy(() => model.predict(tf.tensor4d(px, [1, IMG, IMG, 1])).dataSync());
+    renderProbs(Array.from(probs));
+  });
+
+  function renderProbs(probs) {
+    let best = 0; probs.forEach((v, i) => { if (v > probs[best]) best = i; });
+    $('predBig').innerHTML = `${best}<small>confidence ${(probs[best] * 100).toFixed(1)}%</small>`;
+    $('probs').innerHTML = probs.map((v, i) =>
+      `<div class="pbar ${i === best ? 'top' : ''}">
+         <span class="d">${i}</span>
+         <span class="track"><span style="width:${(v * 100).toFixed(1)}%"></span></span>
+         <span class="pc">${(v * 100).toFixed(0)}%</span>
+       </div>`).join('');
+  }
+
+  drawChart();  // draw the empty axes on load
+  </script>
+</body>
+</html>
