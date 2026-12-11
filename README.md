@@ -6,7 +6,7 @@ NumberNet builds a small neural network, trains it from scratch on the famous **
 
 This is a **Computer Vision** project built for an AI/ML course.
 
-**Done by Shoair Shorustamov for the AI/ML project.**
+**Done by Shoamir Shorustamov for the AI/ML project.**
 
 ---
 
@@ -114,4 +114,4 @@ One HTML file is the whole project. Simple on purpose.
 
 ---
 
-**Author:** Shoair Shorustamov — AI/ML project
+**Author:** Shoamir Shorustamov — AI/ML project
