@@ -6,6 +6,8 @@ NumberNet builds a small neural network, trains it from scratch on the famous **
 
 This is a **Computer Vision** project built for an AI/ML course.
 
+**Done by Shoair Shorustamov for the AI/ML project.**
+
 ---
 
 ## 🎯 The 10-second pitch
@@ -109,3 +111,7 @@ One HTML file is the whole project. Simple on purpose.
 ---
 
 *Built with [TensorFlow.js](https://www.tensorflow.org/js) and the [MNIST](http://yann.lecun.com/exdb/mnist/) dataset.*
+
+---
+
+**Author:** Shoair Shorustamov — AI/ML project
